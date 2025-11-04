@@ -1,0 +1,235 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  DEVELOPER
+  LOCAL_ADMIN
+}
+
+enum TransactionType {
+  WIN
+  LOSS
+  DEPOSIT
+  WITHDRAWAL
+}
+
+enum TransactionStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+enum ReportStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model User {
+  id                Int                @id @default(autoincrement())
+  username          String             @unique
+  email             String             @unique
+  password          String
+  fullName          String
+  role              UserRole
+  isActive          Boolean            @default(true)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  
+  // Relations
+  createdPlayers    Player[]           @relation("LocalAdminPlayers")
+  createdByAdmin    User?              @relation("AdminCreatedUsers", fields: [createdById], references: [id])
+  createdById       Int?
+  createdUsers      User[]             @relation("AdminCreatedUsers")
+  
+  dailyReports      DailyReport[]
+  transactions      Transaction[]
+  gameEdits         GameEditLog[]
+  
+  @@index([role])
+  @@index([createdById])
+}
+
+model Game {
+  id                Int                @id @default(autoincrement())
+  name              String
+  category          String
+  gameUrl           String             @db.Text
+  imageUrl          String?            @db.Text
+  description       String?            @db.Text
+  isActive          Boolean            @default(true)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  
+  // Relations
+  gameSessions      GameSession[]
+  gameEdits         GameEditLog[]
+  
+  @@index([category])
+  @@index([isActive])
+}
+
+model GameEditLog {
+  id                Int                @id @default(autoincrement())
+  gameId            Int
+  editedBy          Int
+  fieldChanged      String
+  oldValue          String?            @db.Text
+  newValue          String?            @db.Text
+  createdAt         DateTime           @default(now())
+  
+  // Relations
+  game              Game               @relation(fields: [gameId], references: [id], onDelete: Cascade)
+  editor            User               @relation(fields: [editedBy], references: [id])
+  
+  @@index([gameId])
+  @@index([editedBy])
+  @@index([createdAt])
+}
+
+model Player {
+  id                Int                @id @default(autoincrement())
+  playerId          String             @unique
+  username          String
+  email             String?
+  phone             String?
+  balance           Decimal            @default(0) @db.Decimal(10, 2)
+  totalWins         Int                @default(0)
+  totalLosses       Int                @default(0)
+  totalGamesPlayed  Int                @default(0)
+  isActive          Boolean            @default(true)
+  createdBy         Int
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  
+  // Relations
+  localAdmin        User               @relation("LocalAdminPlayers", fields: [createdBy], references: [id])
+  gameSessions      GameSession[]
+  transactions      Transaction[]
+  
+  @@index([createdBy])
+  @@index([playerId])
+  @@index([isActive])
+}
+
+model GameSession {
+  id                Int                @id @default(autoincrement())
+  playerId          Int
+  gameId            Int
+  sessionId         String             @unique
+  startTime         DateTime           @default(now())
+  endTime           DateTime?
+  result            String?            // WIN, LOSS, DRAW
+  betAmount         Decimal?           @db.Decimal(10, 2)
+  winAmount         Decimal?           @db.Decimal(10, 2)
+  lossAmount        Decimal?           @db.Decimal(10, 2)
+  gameData          Json?              // Store game-specific data
+  screenshotUrl     String?            @db.Text
+  isVerified        Boolean            @default(false)
+  verifiedAt        DateTime?
+  createdAt         DateTime           @default(now())
+  
+  // Relations
+  player            Player             @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  game              Game               @relation(fields: [gameId], references: [id])
+  transaction       Transaction?
+  
+  @@index([playerId])
+  @@index([gameId])
+  @@index([sessionId])
+  @@index([startTime])
+  @@index([result])
+}
+
+model Transaction {
+  id                Int                @id @default(autoincrement())
+  transactionId     String             @unique
+  playerId          Int
+  gameSessionId     Int?               @unique
+  type              TransactionType
+  amount            Decimal            @db.Decimal(10, 2)
+  status            TransactionStatus  @default(PENDING)
+  description       String?            @db.Text
+  screenshotUrl     String?            @db.Text
+  submittedBy       Int
+  approvedBy        Int?
+  approvedAt        DateTime?
+  rejectionReason   String?            @db.Text
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  
+  // Relations
+  player            Player             @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  gameSession       GameSession?       @relation(fields: [gameSessionId], references: [id])
+  submitter         User               @relation(fields: [submittedBy], references: [id])
+  
+  @@index([playerId])
+  @@index([submittedBy])
+  @@index([status])
+  @@index([type])
+  @@index([createdAt])
+}
+
+model DailyReport {
+  id                Int                @id @default(autoincrement())
+  reportDate        DateTime           @db.Date
+  localAdminId      Int
+  totalSales        Decimal            @default(0) @db.Decimal(10, 2)
+  totalWins         Decimal            @default(0) @db.Decimal(10, 2)
+  totalLosses       Decimal            @default(0) @db.Decimal(10, 2)
+  netProfit         Decimal            @default(0) @db.Decimal(10, 2)
+  totalTransactions Int                @default(0)
+  totalPlayers      Int                @default(0)
+  notes             String?            @db.Text
+  screenshotsUrls   Json?              // Array of screenshot URLs
+  status            ReportStatus       @default(PENDING)
+  approvedBy        Int?
+  approvedAt        DateTime?
+  rejectionReason   String?            @db.Text
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  
+  // Relations
+  localAdmin        User               @relation(fields: [localAdminId], references: [id])
+  
+  @@unique([reportDate, localAdminId])
+  @@index([localAdminId])
+  @@index([reportDate])
+  @@index([status])
+}
+
+model MonthlyIncome {
+  id                Int                @id @default(autoincrement())
+  month             Int                // 1-12
+  year              Int
+  localAdminId      Int?               // null for overall
+  totalIncome       Decimal            @default(0) @db.Decimal(10, 2)
+  totalExpense      Decimal            @default(0) @db.Decimal(10, 2)
+  netProfit         Decimal            @default(0) @db.Decimal(10, 2)
+  totalTransactions Int                @default(0)
+  totalPlayers      Int                @default(0)
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
+  
+  @@unique([month, year, localAdminId])
+  @@index([localAdminId])
+  @@index([year, month])
+}
+
+model SystemSettings {
+  id                Int                @id @default(autoincrement())
+  key               String             @unique
+  value             String             @db.Text
+  description       String?
+  updatedAt         DateTime           @updatedAt
+}
